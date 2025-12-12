@@ -1,0 +1,561 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row mt-4">
+    <div class="col-12">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="{{ url_for('portfolio.list_portfolios') }}">Portfolios</a></li>
+                <li class="breadcrumb-item"><a href="{{ url_for('portfolio.view', portfolio_id=portfolio.portfolio_id) }}">{{ portfolio.portfolio_name }}</a></li>
+                <li class="breadcrumb-item active">Transactions</li>
+            </ol>
+        </nav>
+        <div class="d-flex justify-content-between align-items-center">
+            <h1><i class="fas fa-exchange-alt me-2"></i>Transactions</h1>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#tradeModal">
+                <i class="fas fa-plus me-1"></i>New Transaction
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Transaction History</h5>
+                {% if transactions %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Stock</th>
+                                <th>Type</th>
+                                <th>Quantity</th>
+                                <th>Price</th>
+                                <th>Total</th>
+                                <th>Notes</th>
+                                <th class="creative-mode-column" style="display: none;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for t in transactions %}
+                            <tr>
+                                <td>{{ t.trade_date.strftime('%m/%d/%Y %H:%M') }}</td>
+                                <td><strong>{{ t.stock_symbol }}</strong></td>
+                                <td>
+                                    <span class="badge {% if t.trade_type == 'BUY' %}bg-success{% else %}bg-danger{% endif %}">
+                                        {{ t.trade_type }}
+                                    </span>
+                                </td>
+                                <td>{{ t.quantity }}</td>
+                                <td>${{ "%.2f"|format(t.price) }}</td>
+                                <td>${{ "%.2f"|format(t.total_amount) }}</td>
+                                <td>{{ t.notes if t.notes else '-' }}</td>
+                                <td class="creative-mode-column" style="display: none;">
+                                    <button class="btn btn-sm btn-warning" onclick="editTransaction({{ t.transaction_id }})" title="Edit Transaction">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-danger" onclick="deleteTransaction({{ t.transaction_id }})" title="Delete Transaction">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted text-center mt-3">No transactions yet. Create your first trade!</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Portfolio Summary</h5>
+                <p><strong>Portfolio:</strong> {{ portfolio.portfolio_name }}</p>
+                <p><strong>Available Cash:</strong> <span id="cashBalance" class="text-success">${{ "%.2f"|format(portfolio.current_cash) }}</span></p>
+                <hr>
+                <a href="{{ url_for('portfolio.view', portfolio_id=portfolio.portfolio_id) }}" class="btn btn-outline-primary w-100">
+                    <i class="fas fa-chart-line me-1"></i>View Portfolio Details
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Transaction Modal -->
+<div class="modal fade" id="editModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-warning">
+                <h5 class="modal-title"><i class="fas fa-edit me-2"></i>Edit Transaction</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" id="editForm">
+                <input type="hidden" name="portfolio_id" id="edit_portfolio_id">
+                <input type="hidden" name="transaction_id" id="edit_transaction_id">
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        <strong>Warning:</strong> Editing transactions will recalculate portfolio balances and stock positions.
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="edit_trade_type" class="form-label">Trade Type</label>
+                            <select class="form-select" id="edit_trade_type" name="trade_type" required>
+                                <option value="BUY">Buy</option>
+                                <option value="SELL">Sell</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="edit_stock_symbol" class="form-label">Stock Symbol</label>
+                            <input type="text" class="form-control text-uppercase" id="edit_stock_symbol" name="stock_symbol" required readonly>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="edit_trade_date" class="form-label">Trade Date</label>
+                            <input type="date" class="form-control" id="edit_trade_date" name="trade_date" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="edit_quantity" class="form-label">Quantity</label>
+                            <input type="number" class="form-control" id="edit_quantity" name="quantity" min="1" required>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-12 mb-3">
+                            <label for="edit_price" class="form-label">Price per Share</label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input type="number" class="form-control" id="edit_price" name="price" step="0.01" min="0.01" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="edit_notes" class="form-label">Notes (Optional)</label>
+                        <textarea class="form-control" id="edit_notes" name="notes" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning">Update Transaction</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Trade Modal -->
+<div class="modal fade" id="tradeModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Log Trade</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('transactions.create') }}" id="tradeForm">
+                <input type="hidden" name="portfolio_id" value="{{ portfolio.portfolio_id }}">
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="trade_type" class="form-label">Trade Type</label>
+                            <select class="form-select" id="trade_type" name="trade_type" required onchange="updateCashInfo()">
+                                <option value="BUY" selected>Buy</option>
+                                <option value="SELL">Sell</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="stock_symbol" class="form-label">Stock Symbol</label>
+                            <input type="text" class="form-control text-uppercase" id="stock_symbol" name="stock_symbol"
+                                   placeholder="e.g., AAPL" required list="stockList" onchange="fetchStockPrice()">
+                            <datalist id="stockList">
+                                {% for stock in stocks %}
+                                <option value="{{ stock.stock_symbol }}">{{ stock.company_name }}</option>
+                                {% endfor %}
+                            </datalist>
+                        </div>
+                    </div>
+                    <div class="row" id="creativeDateRow" style="display: none;">
+                        <div class="col-md-6 mb-3">
+                            <label for="trade_date" class="form-label">
+                                <i class="fas fa-magic text-warning me-1"></i>Trade Date (Creative Mode)
+                            </label>
+                            <input type="date" class="form-control" id="trade_date" name="trade_date"
+                                   value="{{ today }}" max="{{ today }}" onchange="onDateChange()">
+                            <small class="text-muted text-warning">
+                                <i class="fas fa-exclamation-triangle"></i> Select past date to backdate transaction
+                            </small>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="quantity" class="form-label">Quantity</label>
+                            <input type="number" class="form-control" id="quantity" name="quantity" min="1" required onchange="updateCashInfo()">
+                        </div>
+                    </div>
+                    <div class="row" id="normalDateRow">
+                        <div class="col-md-12 mb-3">
+                            <label for="quantity_normal" class="form-label">Quantity</label>
+                            <input type="number" class="form-control" id="quantity_normal" name="quantity" min="1" required onchange="updateCashInfo()">
+                            <input type="hidden" id="trade_date_hidden" name="trade_date" value="{{ today }}">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-12 mb-3">
+                            <label for="price" class="form-label">Price per Share</label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input type="number" class="form-control" id="price" name="price" step="0.01" min="0.01" required onchange="updateCashInfo()">
+                                <button class="btn btn-outline-secondary" type="button" onclick="fetchStockPrice()" id="fetchPriceBtn">
+                                    <i class="fas fa-sync"></i> <span id="fetchBtnText">Fetch Price</span>
+                                </button>
+                            </div>
+                            <small class="text-muted" id="priceHelpText">Click to fetch price for selected date</small>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="notes" class="form-label">Notes (Optional)</label>
+                        <textarea class="form-control" id="notes" name="notes" rows="2"></textarea>
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>Total Amount:</strong> <span id="totalAmount">$0.00</span></p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Cash After Trade:</strong> <span id="cashAfterTrade">${{ "%.2f"|format(portfolio.current_cash) }}</span></p>
+                        </div>
+                    </div>
+                    <div id="cashWarning" class="alert alert-warning d-none">
+                        <i class="fas fa-exclamation-triangle me-2"></i>Insufficient cash for this trade!
+                    </div>
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-info w-100" onclick="getAIRecommendations()">
+                            <i class="fas fa-robot me-2"></i>Get AI Stock Recommendations
+                        </button>
+                        <small class="text-muted">Based on your available cash: ${{ "%.2f"|format(portfolio.current_cash) }}</small>
+                    </div>
+                    <div id="aiRecommendations" class="alert alert-info d-none">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h6 class="mb-0"><i class="fas fa-lightbulb me-2"></i>AI Recommendations</h6>
+                            <button type="button" class="btn-close btn-sm" onclick="closeRecommendations()"></button>
+                        </div>
+                        <div id="recommendationsContent"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submitBtn">Execute Trade</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const portfolioCash = {{ portfolio.current_cash }};
+
+function updateCashInfo() {
+    const tradeType = document.getElementById('trade_type').value;
+    const quantity = parseInt(document.getElementById('quantity').value) || 0;
+    const price = parseFloat(document.getElementById('price').value) || 0;
+    const totalAmount = quantity * price;
+
+    document.getElementById('totalAmount').textContent = '$' + totalAmount.toFixed(2);
+
+    let cashAfter = portfolioCash;
+    if (tradeType === 'BUY') {
+        cashAfter -= totalAmount;
+    } else {
+        cashAfter += totalAmount;
+    }
+
+    document.getElementById('cashAfterTrade').textContent = '$' + cashAfter.toFixed(2);
+
+    const warning = document.getElementById('cashWarning');
+    const submitBtn = document.getElementById('submitBtn');
+
+    if (tradeType === 'BUY' && cashAfter < 0) {
+        warning.classList.remove('d-none');
+        submitBtn.disabled = true;
+    } else {
+        warning.classList.add('d-none');
+        submitBtn.disabled = false;
+    }
+}
+
+function onDateChange() {
+    const dateInput = document.getElementById('trade_date');
+    const today = new Date().toISOString().split('T')[0];
+    const selectedDate = dateInput.value;
+    const helpText = document.getElementById('priceHelpText');
+    const btnText = document.getElementById('fetchBtnText');
+
+    if (selectedDate === today) {
+        helpText.textContent = 'Click to fetch current market price';
+        btnText.textContent = 'Fetch Price';
+    } else {
+        helpText.textContent = 'Click to fetch historical price for ' + selectedDate;
+        btnText.textContent = 'Fetch Historical Price';
+    }
+}
+
+function fetchStockPrice() {
+    const symbol = document.getElementById('stock_symbol').value.trim().toUpperCase();
+    const tradeDate = document.getElementById('trade_date').value;
+
+    if (!symbol) {
+        alert('Please enter a stock symbol first');
+        return;
+    }
+
+    if (!tradeDate) {
+        alert('Please select a trade date first');
+        return;
+    }
+
+    const fetchBtn = document.getElementById('fetchPriceBtn');
+    const btnText = document.getElementById('fetchBtnText');
+    const originalText = btnText.textContent;
+
+    fetchBtn.disabled = true;
+    btnText.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Fetching...';
+
+    const url = '{{ url_for("transactions.get_stock_price", symbol="SYMBOL") }}'.replace('SYMBOL', symbol) + '?date=' + tradeDate;
+
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById('price').value = data.price.toFixed(2);
+                updateCashInfo();
+
+                if (data.is_historical) {
+                    alert('Historical price fetched for ' + tradeDate + ': $' + data.price.toFixed(2));
+                }
+            } else {
+                alert('Unable to fetch stock price for ' + tradeDate + '. Please enter manually.\n\nError: ' + (data.error || 'Unknown error'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Error fetching stock price. Please enter manually.');
+        })
+        .finally(() => {
+            fetchBtn.disabled = false;
+            btnText.textContent = originalText;
+        });
+}
+
+document.getElementById('tradeForm').addEventListener('submit', function(e) {
+    const symbol = document.getElementById('stock_symbol').value.trim();
+    if (!symbol) {
+        e.preventDefault();
+        alert('Please enter a stock symbol');
+    }
+});
+
+// Set today's date as default
+document.addEventListener('DOMContentLoaded', function() {
+    const today = new Date().toISOString().split('T')[0];
+    const tradeDateInput = document.getElementById('trade_date');
+    if (tradeDateInput) {
+        tradeDateInput.value = today;
+    }
+    document.getElementById('trade_date_hidden').value = today;
+
+    // Initialize creative mode UI
+    updateCreativeModeElements();
+});
+
+// Listen for creative mode changes
+window.addEventListener('creativeModeChanged', function(e) {
+    updateCreativeModeElements();
+});
+
+// Update UI elements based on creative mode
+function updateCreativeModeElements() {
+    const isActive = isCreativeModeActive();
+    const creativeDateRow = document.getElementById('creativeDateRow');
+    const normalDateRow = document.getElementById('normalDateRow');
+    const creativeModeColumns = document.querySelectorAll('.creative-mode-column');
+
+    if (isActive) {
+        creativeDateRow.style.display = '';
+        normalDateRow.style.display = 'none';
+        // Show creative mode columns
+        creativeModeColumns.forEach(col => col.style.display = '');
+        // Remove required from normal quantity
+        document.getElementById('quantity_normal').removeAttribute('required');
+        // Add required to creative quantity
+        document.getElementById('quantity').setAttribute('required', 'required');
+    } else {
+        creativeDateRow.style.display = 'none';
+        normalDateRow.style.display = '';
+        // Hide creative mode columns
+        creativeModeColumns.forEach(col => col.style.display = 'none');
+        // Add required to normal quantity
+        document.getElementById('quantity_normal').setAttribute('required', 'required');
+        // Remove required from creative quantity
+        document.getElementById('quantity').removeAttribute('required');
+    }
+}
+
+// Edit transaction function
+function editTransaction(transactionId) {
+    // Fetch transaction data
+    fetch(`/transactions/${transactionId}/get`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                const t = data.transaction;
+
+                // Populate the form
+                document.getElementById('edit_transaction_id').value = t.transaction_id;
+                document.getElementById('edit_portfolio_id').value = t.portfolio_id;
+                document.getElementById('edit_trade_type').value = t.trade_type;
+                document.getElementById('edit_stock_symbol').value = t.stock_symbol;
+                document.getElementById('edit_quantity').value = t.quantity;
+                document.getElementById('edit_price').value = t.price;
+                document.getElementById('edit_notes').value = t.notes || '';
+
+                // Format date properly
+                if (t.trade_date) {
+                    const date = new Date(t.trade_date);
+                    const formatted = date.toISOString().split('T')[0];
+                    document.getElementById('edit_trade_date').value = formatted;
+                }
+
+                // Show the modal
+                const editModal = new bootstrap.Modal(document.getElementById('editModal'));
+                editModal.show();
+            } else {
+                alert('Error loading transaction: ' + (data.error || 'Unknown error'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Error loading transaction data');
+        });
+}
+
+// Handle edit form submission
+document.addEventListener('DOMContentLoaded', function() {
+    const editForm = document.getElementById('editForm');
+    if (editForm) {
+        editForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+
+            const transactionId = document.getElementById('edit_transaction_id').value;
+            const formData = new FormData(editForm);
+
+            fetch(`/transactions/${transactionId}/update`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    location.reload();
+                } else {
+                    alert('Error updating transaction: ' + (data.error || 'Unknown error'));
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Error updating transaction');
+            });
+        });
+    }
+});
+
+// Delete transaction function
+function deleteTransaction(transactionId) {
+    if (confirm('Are you sure you want to delete this transaction? This action cannot be undone.')) {
+        fetch(`/transactions/${transactionId}/delete`, {
+            method: 'POST'
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Error deleting transaction');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Error deleting transaction');
+        });
+    }
+}
+
+// Get AI recommendations
+function getAIRecommendations() {
+    const portfolioId = {{ portfolio.portfolio_id }};
+    const recommendationsDiv = document.getElementById('aiRecommendations');
+    const contentDiv = document.getElementById('recommendationsContent');
+
+    // Show loading state
+    recommendationsDiv.classList.remove('d-none');
+    contentDiv.innerHTML = '<div class="text-center"><div class="spinner-border spinner-border-sm me-2"></div>Getting AI recommendations...</div>';
+
+    // Fetch recommendations
+    fetch(`/transactions/portfolio/${portfolioId}/recommendations`)
+        .then(response => {
+            console.log('Response status:', response.status);
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            console.log('Response data:', data);
+            if (data.success) {
+                // Convert markdown-style formatting to HTML
+                let html = data.recommendations
+                    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n\n/g, '</p><p>')
+                    .replace(/\n/g, '<br>');
+
+                contentDiv.innerHTML = `
+                    <div style="max-height: 400px; overflow-y: auto;">
+                        <p>${html}</p>
+                        <hr>
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Powered by ${data.model} | Available Cash: $${data.available_cash.toFixed(2)}
+                        </small>
+                    </div>
+                `;
+            } else {
+                contentDiv.innerHTML = `
+                    <div class="alert alert-danger mb-0">
+                        <i class="fas fa-exclamation-circle me-2"></i>
+                        Error: ${data.error || 'Unable to get recommendations'}
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            console.error('Fetch error details:', error);
+            contentDiv.innerHTML = `
+                <div class="alert alert-danger mb-0">
+                    <i class="fas fa-exclamation-circle me-2"></i>
+                    Error: ${error.message}. Check browser console for details.
+                </div>
+            `;
+        });
+}
+
+// Close recommendations
+function closeRecommendations() {
+    document.getElementById('aiRecommendations').classList.add('d-none');
+}
+</script>
+{% endblock %}

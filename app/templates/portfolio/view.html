@@ -1,0 +1,620 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row mt-4">
+    <div class="col-12">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="{{ url_for('portfolio.list_portfolios') }}">Portfolios</a></li>
+                <li class="breadcrumb-item active">{{ portfolio.portfolio_name }}</li>
+            </ol>
+        </nav>
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <h1><i class="fas fa-briefcase me-2"></i>{{ portfolio.portfolio_name }}</h1>
+            <button class="btn btn-primary btn-lg" onclick="getAIAnalysis()" id="aiAnalysisBtn">
+                <i class="fas fa-brain me-2"></i>AI Portfolio Analysis
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-md-3 mb-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Total Value</h6>
+                <h3 class="text-primary">${{ "%.2f"|format(total_value) }}</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Cash Balance</h6>
+                <h3>${{ "%.2f"|format(portfolio.current_cash) }}</h3>
+                <button class="btn btn-sm btn-success mt-2" data-bs-toggle="modal" data-bs-target="#addCashModal">
+                    <i class="fas fa-plus-circle me-1"></i>Add Cash
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Stocks Value</h6>
+                <h3>${{ "%.2f"|format(total_stocks_value) }}</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Total Gain/Loss</h6>
+                <h3 class="{% if total_gain_loss >= 0 %}text-success{% else %}text-danger{% endif %}">
+                    {{ "+" if total_gain_loss >= 0 else "" }}${{ "%.2f"|format(total_gain_loss) }}
+                </h3>
+                <small class="{% if total_gain_loss >= 0 %}text-success{% else %}text-danger{% endif %}">
+                    ({{ "%.2f"|format(total_gain_loss_percent) }}%)
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-md-6 mb-3">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Asset Allocation</h5>
+                <canvas id="allocationChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 mb-3">
+        <div class="card">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap">
+                    <h5 class="card-title mb-0">Portfolio Performance</h5>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button class="btn btn-sm btn-success" onclick="backfillSnapshots()" id="backfillBtn" title="Generate historical snapshots from your transactions">
+                            <i class="fas fa-history"></i> Build History
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="createSnapshot()" id="snapshotBtn" title="Create snapshot for today">
+                            <i class="fas fa-camera"></i> Update
+                        </button>
+                        <select id="chartTypeSelect" class="form-select form-select-sm" style="width: auto;">
+                            <option value="total">Total Value</option>
+                            <option value="gains">Gains/Losses ($)</option>
+                            <option value="gains_percent">Gains/Losses (%)</option>
+                            <option value="stocks">Stocks Value</option>
+                            <option value="cash">Cash Balance</option>
+                        </select>
+                        <select id="timePeriodSelect" class="form-select form-select-sm" style="width: auto;">
+                            <option value="all">All Time</option>
+                            <option value="60">Last 60 Days</option>
+                            <option value="30" selected>Last 30 Days</option>
+                            <option value="7">Last 7 Days</option>
+                            <option value="1">Last 24 Hours</option>
+                            <option value="hour">Last Hour</option>
+                        </select>
+                    </div>
+                </div>
+                <canvas id="performanceChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="card-title mb-0">Current Holdings</h5>
+                    <a href="{{ url_for('transactions.list_transactions', portfolio_id=portfolio.portfolio_id) }}" class="btn btn-primary">
+                        <i class="fas fa-plus me-1"></i>New Transaction
+                    </a>
+                </div>
+                {% if holdings %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Company</th>
+                                <th>Quantity</th>
+                                <th>Avg Price</th>
+                                <th>Current Price</th>
+                                <th>Market Value</th>
+                                <th>Gain/Loss</th>
+                                <th>% Change</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for holding in holdings %}
+                            <tr>
+                                <td><strong>{{ holding.symbol }}</strong></td>
+                                <td>{{ holding.company_name }}</td>
+                                <td>{{ holding.quantity }}</td>
+                                <td>${{ "%.2f"|format(holding.avg_price) }}</td>
+                                <td>${{ "%.2f"|format(holding.current_price) }}</td>
+                                <td>${{ "%.2f"|format(holding.market_value) }}</td>
+                                <td class="{% if holding.gain_loss >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                    {{ "+" if holding.gain_loss >= 0 else "" }}${{ "%.2f"|format(holding.gain_loss) }}
+                                </td>
+                                <td class="{% if holding.gain_loss_percent >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                    {{ "+" if holding.gain_loss_percent >= 0 else "" }}{{ "%.2f"|format(holding.gain_loss_percent) }}%
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted text-center mt-3">No holdings yet. Start by making your first transaction!</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Cash Modal -->
+<div class="modal fade" id="addCashModal" tabindex="-1" aria-labelledby="addCashModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="addCashModalLabel">
+                    <i class="fas fa-plus-circle me-2"></i>Add Cash to Portfolio
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="{{ url_for('portfolio.add_cash', portfolio_id=portfolio.portfolio_id) }}">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="amount" class="form-label">Amount to Add</label>
+                        <div class="input-group">
+                            <span class="input-group-text">$</span>
+                            <input type="number" class="form-control" id="amount" name="amount"
+                                   step="0.01" min="0.01" required placeholder="0.00">
+                        </div>
+                        <div class="form-text">Enter the amount you'd like to add to your portfolio cash balance.</div>
+                    </div>
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle me-2"></i>
+                        <strong>Current Cash Balance:</strong> ${{ "%.2f"|format(portfolio.current_cash) }}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">
+                        <i class="fas fa-check me-1"></i>Add Cash
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- AI Analysis Modal -->
+<div class="modal fade" id="aiAnalysisModal" tabindex="-1" aria-labelledby="aiAnalysisModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="aiAnalysisModalLabel">
+                    <i class="fas fa-brain me-2"></i>AI-Powered Portfolio Analysis
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="aiAnalysisContent">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-3 text-muted">Analyzing your portfolio with AI...</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Asset Allocation Chart
+fetch('{{ url_for("portfolio.allocation", portfolio_id=portfolio.portfolio_id) }}')
+    .then(response => response.json())
+    .then(data => {
+        const ctx = document.getElementById('allocationChart');
+        new Chart(ctx, {
+            type: 'pie',
+            data: {
+                labels: data.labels,
+                datasets: [{
+                    data: data.values,
+                    backgroundColor: [
+                        '#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd',
+                        '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                }
+            }
+        });
+    });
+
+// Performance Chart
+let performanceChart = null;
+
+function loadPerformanceChart(period = '30', chartType = 'total') {
+    fetch('{{ url_for("portfolio.performance", portfolio_id=portfolio.portfolio_id) }}?period=' + period + '&type=' + chartType)
+        .then(response => response.json())
+        .then(data => {
+            const ctx = document.getElementById('performanceChart');
+
+            // Destroy existing chart if it exists
+            if (performanceChart) {
+                performanceChart.destroy();
+            }
+
+            // Check if we have data
+            if (!data.dates || data.dates.length === 0) {
+                // No data available - show message
+                ctx.parentElement.innerHTML = '<canvas id="performanceChart"></canvas>' +
+                    '<div class="alert alert-info text-center mt-3">' +
+                    '<i class="fas fa-info-circle me-2"></i>' +
+                    'No historical data available yet. Create transactions to build your portfolio history!' +
+                    '</div>';
+                return;
+            }
+
+            // Determine chart colors based on type
+            let borderColor = '#6366f1';
+            let backgroundColor = 'rgba(99, 102, 241, 0.1)';
+            let label = 'Portfolio Value';
+            let yAxisCallback = function(value) { return '$' + value.toFixed(2); };
+            let tooltipLabel = function(context) { return 'Value: $' + context.parsed.y.toFixed(2); };
+
+            switch(chartType) {
+                case 'gains':
+                    label = 'Gains/Losses';
+                    borderColor = data.values[data.values.length - 1] >= 0 ? '#10b981' : '#ef4444';
+                    backgroundColor = data.values[data.values.length - 1] >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)';
+                    break;
+                case 'gains_percent':
+                    label = 'Gains/Losses (%)';
+                    borderColor = data.values[data.values.length - 1] >= 0 ? '#10b981' : '#ef4444';
+                    backgroundColor = data.values[data.values.length - 1] >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)';
+                    yAxisCallback = function(value) { return value.toFixed(2) + '%'; };
+                    tooltipLabel = function(context) { return 'Change: ' + context.parsed.y.toFixed(2) + '%'; };
+                    break;
+                case 'stocks':
+                    label = 'Stocks Value';
+                    borderColor = '#14b8a6';
+                    backgroundColor = 'rgba(20, 184, 166, 0.1)';
+                    break;
+                case 'cash':
+                    label = 'Cash Balance';
+                    borderColor = '#8b5cf6';
+                    backgroundColor = 'rgba(139, 92, 246, 0.1)';
+                    break;
+            }
+
+            // Create new chart
+            performanceChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.dates,
+                    datasets: [{
+                        label: label,
+                        data: data.values,
+                        borderColor: borderColor,
+                        backgroundColor: backgroundColor,
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: data.dates.length > 30 ? 0 : 3,
+                        pointHoverRadius: 5,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: tooltipLabel
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: chartType === 'gains' || chartType === 'gains_percent',
+                            ticks: {
+                                callback: yAxisCallback
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                maxRotation: 45,
+                                minRotation: 45
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    }
+                }
+            });
+        })
+        .catch(error => {
+            console.error('Error loading performance chart:', error);
+            const ctx = document.getElementById('performanceChart');
+            ctx.parentElement.innerHTML = '<canvas id="performanceChart"></canvas>' +
+                '<div class="alert alert-danger text-center mt-3">' +
+                '<i class="fas fa-exclamation-triangle me-2"></i>' +
+                'Error loading chart data. Please try again.' +
+                '</div>';
+        });
+}
+
+// Load initial chart
+loadPerformanceChart('30', 'total');
+
+// Add event listeners to dropdowns
+document.getElementById('timePeriodSelect').addEventListener('change', function() {
+    const selectedPeriod = this.value;
+    const selectedType = document.getElementById('chartTypeSelect').value;
+    loadPerformanceChart(selectedPeriod, selectedType);
+});
+
+document.getElementById('chartTypeSelect').addEventListener('change', function() {
+    const selectedPeriod = document.getElementById('timePeriodSelect').value;
+    const selectedType = this.value;
+    loadPerformanceChart(selectedPeriod, selectedType);
+});
+
+// Create snapshot function
+function createSnapshot() {
+    const btn = document.getElementById('snapshotBtn');
+    const originalHTML = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Creating...';
+
+    fetch('{{ url_for("portfolio.create_snapshot", portfolio_id=portfolio.portfolio_id) }}', {
+        method: 'POST'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Reload the chart with current period and type
+            const period = document.getElementById('timePeriodSelect').value;
+            const chartType = document.getElementById('chartTypeSelect').value;
+            loadPerformanceChart(period, chartType);
+
+            // Show success message
+            const alert = document.createElement('div');
+            alert.className = 'alert alert-success alert-dismissible fade show mt-2';
+            alert.innerHTML = '<i class="fas fa-check-circle me-2"></i>Snapshot created successfully!' +
+                '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+            document.querySelector('.card-body').prepend(alert);
+
+            setTimeout(() => alert.remove(), 3000);
+        } else {
+            alert('Error creating snapshot: ' + (data.error || 'Unknown error'));
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('Error creating snapshot. Please try again.');
+    })
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = originalHTML;
+    });
+}
+
+// Backfill snapshots function
+function backfillSnapshots() {
+    const btn = document.getElementById('backfillBtn');
+    const originalHTML = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Building...';
+
+    fetch('{{ url_for("portfolio.backfill_snapshots", portfolio_id=portfolio.portfolio_id) }}', {
+        method: 'POST'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Reload the chart with current period and type
+            const period = document.getElementById('timePeriodSelect').value;
+            const chartType = document.getElementById('chartTypeSelect').value;
+            loadPerformanceChart(period, chartType);
+
+            // Show success message
+            const alert = document.createElement('div');
+            alert.className = 'alert alert-success alert-dismissible fade show mt-2';
+            alert.innerHTML = '<i class="fas fa-check-circle me-2"></i>' + data.message +
+                ' - Your portfolio history has been built!' +
+                '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+            document.querySelector('.card-body').prepend(alert);
+
+            setTimeout(() => alert.remove(), 5000);
+        } else {
+            alert('Error building history: ' + (data.error || 'Unknown error'));
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('Error building history. Please try again.');
+    })
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = originalHTML;
+    });
+}
+
+// AI Analysis function
+function getAIAnalysis() {
+    const btn = document.getElementById('aiAnalysisBtn');
+    const modal = new bootstrap.Modal(document.getElementById('aiAnalysisModal'));
+    const content = document.getElementById('aiAnalysisContent');
+
+    // Show modal with loading state
+    modal.show();
+    content.innerHTML = `
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3 text-muted">Analyzing your portfolio with AI...</p>
+            <small class="text-muted">This may take a few seconds</small>
+        </div>
+    `;
+
+    btn.disabled = true;
+    const originalHTML = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Analyzing...';
+
+    fetch('{{ url_for("portfolio.ai_analysis", portfolio_id=portfolio.portfolio_id) }}')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // Display the analysis with beautiful formatting
+                const metrics = data.metrics;
+                const analysis = data.analysis;
+
+                // Convert markdown-style headers to HTML
+                let formattedAnalysis = analysis
+                    .replace(/## (.*?)$/gm, '<h4 class="mt-4 mb-3 text-primary"><i class="fas fa-chart-line me-2"></i>$1</h4>')
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n\n/g, '</p><p>')
+                    .replace(/- (.*?)$/gm, '<li>$1</li>');
+
+                // Wrap list items in ul tags
+                formattedAnalysis = formattedAnalysis.replace(/(<li>.*?<\/li>[\s\S]*?)<\/p>/g, '<ul class="mb-3">$1</ul></p>');
+                formattedAnalysis = '<p>' + formattedAnalysis + '</p>';
+
+                content.innerHTML = `
+                    <div class="alert alert-success mb-4">
+                        <div class="d-flex align-items-center mb-2">
+                            <i class="fas fa-rocket fa-2x me-3"></i>
+                            <div>
+                                <strong>Powered by Groq AI (FREE & FAST!)</strong>
+                                <br><small>Advanced portfolio analysis using ${data.model}</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-3 text-center">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <i class="fas fa-layer-group fa-2x text-primary mb-2"></i>
+                                    <h5>${metrics.num_positions}</h5>
+                                    <small class="text-muted">Positions</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3 text-center">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <i class="fas fa-chart-pie fa-2x text-warning mb-2"></i>
+                                    <h5>${metrics.concentration}%</h5>
+                                    <small class="text-muted">Top Position</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3 text-center">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <i class="fas fa-money-bill-wave fa-2x text-success mb-2"></i>
+                                    <h5>${metrics.cash_percent}%</h5>
+                                    <small class="text-muted">Cash</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3 text-center">
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <i class="fas fa-trophy fa-2x text-info mb-2"></i>
+                                    <h5>${metrics.winning_positions}/${metrics.num_positions}</h5>
+                                    <small class="text-muted">Winning</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="analysis-content">
+                                ${formattedAnalysis}
+                            </div>
+                        </div>
+                    </div>
+
+                    <style>
+                        .analysis-content {
+                            line-height: 1.8;
+                        }
+                        .analysis-content h4 {
+                            border-bottom: 2px solid #e9ecef;
+                            padding-bottom: 10px;
+                        }
+                        .analysis-content ul {
+                            padding-left: 20px;
+                        }
+                        .analysis-content li {
+                            margin-bottom: 8px;
+                        }
+                        .analysis-content p {
+                            margin-bottom: 15px;
+                        }
+                    </style>
+                `;
+            } else {
+                content.innerHTML = `
+                    <div class="alert alert-danger">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        <strong>Analysis Failed:</strong> ${data.error || 'Unknown error'}
+                        <hr>
+                        <small>Please make sure you have set your GROQ_API_KEY in the .env file. Get a FREE key at https://console.groq.com</small>
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            console.error('AI Analysis error:', error);
+            content.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    <strong>Error:</strong> Failed to get AI analysis. Please try again.
+                    <hr>
+                    <small>${error.message}</small>
+                </div>
+            `;
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.innerHTML = originalHTML;
+        });
+}
+</script>
+{% endblock %}
